@@ -75,7 +75,8 @@ def bootstrap_ci(y, p, metric, n, rng):
     return np.percentile(vals, [2.5, 97.5])
 
 
-def evaluate(y, p, n_boot, rng):
+def evaluate(y, p, n_boot, rng, probabilities=True):
+    """AUROC / AUPRC with bootstrap CIs; Brier score only for probabilities (not for scores)."""
     y, p = np.asarray(y), np.asarray(p)
     out = {"n": len(y), "n_pos": int(y.sum())}
     if y.min() == y.max():
@@ -83,7 +84,8 @@ def evaluate(y, p, n_boot, rng):
     for name, metric in [("auroc", roc_auc_score), ("auprc", average_precision_score)]:
         lo, hi = bootstrap_ci(y, p, metric, n_boot, rng)
         out.update({name: metric(y, p), f"{name}_lo": lo, f"{name}_hi": hi})
-    out["brier"] = brier_score_loss(y, p)
+    if probabilities:
+        out["brier"] = brier_score_loss(y, p)
     return out
 
 
@@ -157,7 +159,7 @@ def main() -> None:
             p = ev[sc].to_numpy(dtype=float)
             for sub_name, mask in subsets.items():
                 mask = mask & ~np.isnan(p)
-                r = evaluate(y_ev[mask], p[mask], cfg["bootstrap_samples"], rng)
+                r = evaluate(y_ev[mask], p[mask], cfg["bootstrap_samples"], rng, False)
                 metrics.append(
                     {
                         "task": task,

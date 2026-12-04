@@ -19,6 +19,7 @@ Runs on a SLURM cluster (login node has no GPU; submit heavy jobs with `sbatch s
 - Manage packages only with `uv add <pkg>` / `uv remove <pkg>` (never `pip install`). Commit `pyproject.toml` + `uv.lock` together.
 - Run Python via `uv run ...`.
 - Don't commit or push unless asked. Don't bypass hooks (`--no-verify`).
+- No AI attribution in commits or PRs (no `Co-Authored-By: Claude`, no "Generated with Claude Code").
 
 ## Conventions
 - Reusable code in `src/multimodal_hfpef/`; entry points in `scripts/`.

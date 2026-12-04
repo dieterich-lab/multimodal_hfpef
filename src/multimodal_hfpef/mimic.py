@@ -111,7 +111,12 @@ def load_echo(grade2_prefixes: list[str]) -> pd.DataFrame:
 
 
 def load_ecg_times() -> pd.DataFrame:
-    df = pd.read_csv(MIMIC_ECG / "record_list.csv", usecols=["subject_id", "ecg_time"], dtype=str)
+    """One row per ECG: patient, ECG study id, time and WFDB record path (relative to MIMIC_ECG)."""
+    df = pd.read_csv(
+        MIMIC_ECG / "record_list.csv",
+        usecols=["subject_id", "study_id", "ecg_time", "path"],
+        dtype=str,
+    )
     df["ecg_time"] = pd.to_datetime(df["ecg_time"])
     return df
 
@@ -142,7 +147,7 @@ def load_patients() -> pd.DataFrame:
 
 
 def load_diagnoses() -> pd.DataFrame:
-    """All ICD diagnoses with the admission time of their hospital stay."""
+    """All ICD diagnoses with the admission and discharge time of their hospital stay."""
     dx = pd.read_csv(
         MIMIC_HOSP / "diagnoses_icd.csv.gz",
         usecols=["subject_id", "hadm_id", "icd_code", "icd_version"],
@@ -150,9 +155,9 @@ def load_diagnoses() -> pd.DataFrame:
     )
     adm = pd.read_csv(
         MIMIC_HOSP / "admissions.csv.gz",
-        usecols=["hadm_id", "admittime"],
+        usecols=["hadm_id", "admittime", "dischtime"],
         dtype={"hadm_id": str},
-        parse_dates=["admittime"],
+        parse_dates=["admittime", "dischtime"],
     )
     return dx.merge(adm, on="hadm_id", how="left")
 
@@ -216,7 +221,8 @@ def build_cohort(cfg: dict, data: dict, windows: list[tuple[int, int]]):
 
     Returns (base_counts, window_counts, finals); finals[(ecg_days, nt_days)][group] is a
     DataFrame of qualifying echos (one or more per patient) with columns from load_echo plus
-    nt (closest NT-proBNP), af (AF ever coded) and ecg_days_apart.
+    nt / nt_time (closest NT-proBNP), af (AF ever coded), ecg_days_apart and the chosen ECG
+    (ecg_study_id, ecg_time, ecg_path).
     """
     case, excl = cfg["hfpef_case"], cfg["exclusions"]
     c1, c2, codes = cfg["control1"], cfg["control2"], cfg["icd_codes"]
@@ -304,8 +310,9 @@ def build_cohort(cfg: dict, data: dict, windows: list[tuple[int, int]]):
 def _window_funnel(subsets, ecg_pairs, nt_pairs, af, case, ecg_days, nt_days):
     """Window-dependent steps for one combination of time windows."""
     rows = []
-    ecg_ok = ecg_pairs[ecg_pairs.days_apart <= ecg_days].set_index("echo_id").days_apart
-    nt_ok = nt_pairs[nt_pairs.days_apart <= nt_days].set_index("echo_id").ntprobnp
+    ecg_sel = ecg_pairs[ecg_pairs.days_apart <= ecg_days].set_index("echo_id")
+    nt_sel = nt_pairs[nt_pairs.days_apart <= nt_days].set_index("echo_id")
+    ecg_ok, nt_ok = ecg_sel.days_apart, nt_sel.ntprobnp
 
     def log(group, step, df):
         rows.append(
@@ -333,6 +340,10 @@ def _window_funnel(subsets, ecg_pairs, nt_pairs, af, case, ecg_days, nt_days):
             nt=d.echo_id.map(nt_ok),
             af=d.subject_id.isin(af),
             ecg_days_apart=d.echo_id.map(ecg_ok),
+            ecg_study_id=d.echo_id.map(ecg_sel.study_id),
+            ecg_time=d.echo_id.map(ecg_sel.ecg_time),
+            ecg_path=d.echo_id.map(ecg_sel.path),
+            nt_time=d.echo_id.map(nt_sel.lab_time),
         )
         thr = d.af.map({True: case["ntprobnp_min_af"], False: case["ntprobnp_min_sr"]})
         if g == "control1":

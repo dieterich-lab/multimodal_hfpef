@@ -1,14 +1,9 @@
 # ---------------------------------------------------------------
-# DATA & RESULTS: never commit patient data or large outputs.
-# Folder structure is kept via .gitkeep / README files.
+# DATA & RESULTS: never on GitHub (patient data, results, logs).
+# The folders exist locally only; scripts create them when needed.
 # ---------------------------------------------------------------
-data/**
-!data/README.md
-!data/*/
-!data/*/.gitkeep
-
-outputs/**
-!outputs/.gitkeep
+data/
+outputs/
 
 # Model weights / large binaries (wherever they appear)
 *.pt
@@ -58,5 +53,5 @@ logs/
 .idea/
 .DS_Store
 
-# Claude Code personal settings (shared settings.json IS committed)
-.claude/settings.local.json
+# Claude Code settings (local only)
+.claude/

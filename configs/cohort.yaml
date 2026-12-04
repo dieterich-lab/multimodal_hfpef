@@ -141,3 +141,12 @@ hfa_peff_score:                # major = 2 points, minor = 1 point; max 2 per do
   biomarker_af:
     major: {ntprobnp_over: 660, bnp_over: 240}
     minor: {ntprobnp_range: [365, 660], bnp_range: [105, 240]}
+
+# ---------------------------------------------------------------------------
+# Label table (scripts/make_labels_mimic.py)
+# One row per patient: the first qualifying echo (index echo) and its closest ECG,
+# using the primary time windows above. Splits are at patient level, stratified by group.
+# ---------------------------------------------------------------------------
+labels:
+  output_file: mimic/labels_v1.csv   # written to data/processed/ (never overwritten)
+  split_fractions: {train: 0.70, val: 0.15, test: 0.15}

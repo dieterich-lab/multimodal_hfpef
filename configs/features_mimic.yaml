@@ -1,0 +1,110 @@
+# Features for the MIMIC-IV label table (scripts/make_features_mimic.py).
+# Everything is taken from BEFORE (or at) the index ECG: only what is known when the ECG is recorded.
+# Leakage rule: LVEF, NT-proBNP/BNP, NYHA, echo values and HF diagnosis codes are never features.
+# Column prefixes: clin_* = structured clinical data, ecg_* = ECG machine measurements/statements.
+
+run_name: features_mimic
+seed: 42
+
+labels_file: mimic/labels_v1.csv                # in data/processed/
+output_file: mimic/features_v1.csv              # in data/processed/ (never overwritten)
+
+lookback_days:
+  labs: 365          # last value within 1 year before the ECG
+  medications: 90    # prescription started within 90 days before the ECG
+  vitals: 365        # last outpatient BMI / blood pressure (MIMIC omr table)
+  admissions: 365    # hospital stays that ended in the year before the ECG
+
+# Lab tests: feature name -> MIMIC-IV hosp itemid (d_labitems). NT-proBNP / BNP are NOT allowed.
+labs:
+  creatinine: 50912
+  urea_nitrogen: 51006
+  sodium: 50983
+  potassium: 50971
+  glucose: 50931
+  hba1c: 50852
+  albumin: 50862
+  hemoglobin: 51222
+  platelets: 51265
+  wbc: 51301
+  ldl: 50905
+  crp: 50889
+  troponin_t: 51003
+
+# Comorbidities: ICD codes from hospital stays that ENDED before the ECG
+# (codes of the current stay are assigned at discharge, i.e. after the ECG).
+comorbidities:
+  hypertension: {icd10: [I10, I11, I12, I13, I15], icd9: ["401", "402", "403", "404", "405"]}
+  diabetes: {icd10: [E10, E11, E13], icd9: ["250"]}
+  obesity: {icd10: [E66], icd9: ["2780"]}
+  chronic_kidney_disease: {icd10: [N18], icd9: ["585"]}
+  coronary_artery_disease: {icd10: [I20, I21, I22, I23, I24, I25], icd9: ["410", "411", "412", "413", "414"]}
+  copd: {icd10: [J44], icd9: ["491", "492", "496"]}
+  atrial_fibrillation: {icd10: [I48], icd9: ["42731"]}
+  stroke: {icd10: [I63, I64, G45], icd9: ["433", "434", "435"]}
+  peripheral_artery_disease: {icd10: [I70, I739], icd9: ["4439", "440"]}
+  sleep_apnea: {icd10: [G473], icd9: ["32723", "78057"]}
+  anemia: {icd10: [D50, D51, D52, D53, D63, D64], icd9: ["280", "281", "285"]}
+  hypothyroidism: {icd10: [E03], icd9: ["244"]}
+
+# Drug classes: names matched in the prescription drug name (lower case)
+drug_classes:
+  beta_blockers: [metoprolol, atenolol, carvedilol, bisoprolol, labetalol, nebivolol, propranolol, nadolol]
+  ace_inhibitors: [lisinopril, enalapril, captopril, ramipril, benazepril, quinapril, fosinopril, trandolapril]
+  arbs: [losartan, valsartan, irbesartan, candesartan, olmesartan, telmisartan]
+  calcium_channel_blockers: [amlodipine, nifedipine, diltiazem, verapamil, felodipine, isradipine]
+  thiazides: [hydrochlorothiazide, chlorthalidone, metolazone, indapamide]
+  mra: [spironolactone, eplerenone]
+  statins: [atorvastatin, simvastatin, rosuvastatin, pravastatin, lovastatin]
+  anticoagulants: [warfarin, apixaban, rivaroxaban, dabigatran, edoxaban]
+  antiplatelets: [aspirin, clopidogrel, ticagrelor, prasugrel]
+  insulin: [insulin]
+  metformin: [metformin]
+  sglt2_inhibitors: [empagliflozin, dapagliflozin, canagliflozin]
+  nitrates: [isosorbide, nitroglycerin]
+  amiodarone: [amiodarone]
+  digoxin: [digoxin]
+  loop_diuretics: [furosemide, torsemide, bumetanide]
+  arni: [sacubitril]
+
+# Treatment given because HF is already diagnosed -> would leak the label. Never features.
+excluded_drug_classes: [loop_diuretics, arni]
+
+# ECG machine statements (MIMIC-IV-ECG machine_measurements report_0..17), matched as text
+ecg_statements:
+  atrial_fibrillation: ["atrial fibrillation"]
+  atrial_flutter: ["atrial flutter"]
+  sinus_rhythm: ["sinus rhythm", "sinus bradycardia", "sinus tachycardia", "sinus arrhythmia"]
+  paced: ["pacemaker", "paced"]
+  lvh: ["left ventricular hypertrophy", "lvh"]
+  left_atrial_abnormality: ["left atrial"]
+  lbbb: ["left bundle branch block"]
+  rbbb: ["right bundle branch block", "rbbb"]
+  lafb: ["left anterior fascicular block"]
+  iv_conduction_defect: ["iv conduction defect"]
+  av_block_1: ["1st degree a-v block"]
+  low_voltage: ["low qrs voltage"]
+  prolonged_qt: ["prolonged qt"]
+  left_axis: ["left axis deviation", "leftward axis"]
+  right_axis: ["right axis deviation", "rightward axis"]
+  infarct: ["infarct"]
+  st_t_changes: ["st-t changes", "t wave changes", "st depression", "st junctional"]
+  ischemia: ["ischemia"]
+  abnormal_ecg: ["abnormal ecg"]
+
+# H2FPEF score (Reddy 2018): reference baseline, NOT a model input (it uses echo values).
+# Stored as column score_h2fpef; missing if any of the 6 components is missing.
+h2fpef:
+  weights:
+    bmi_over_30: 2
+    two_or_more_antihypertensives: 1
+    atrial_fibrillation: 3           # coded before the ECG or AF on the ECG
+    pasp_over_35_mmhg: 1             # index echo
+    age_over_60: 1
+    e_over_e_prime_over_9: 1         # index echo
+  rap_mmhg: 5                        # PASP = TR gradient (or 4 x TR velocity^2) + assumed RAP
+  # Antihypertensive classes as listed by the clinician (2026-12): beta-blockers, ACE inhibitors,
+  # ARBs ("ARNI (Angiotensin Receptor Blockers)"), MR antagonists, thiazides, calcium channel
+  # blockers. Loop diuretics are NOT counted. Sacubitril/valsartan counts once (via valsartan).
+  antihypertensive_classes: [beta_blockers, ace_inhibitors, arbs, mra, thiazides,
+                             calcium_channel_blockers]

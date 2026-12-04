@@ -1,0 +1,50 @@
+# Baseline models on MIMIC-IV (scripts/train_baseline_mimic.py).
+# Task A: HFpEF vs control1 (no HF). Task B: HFpEF vs control2 (HFrEF).
+
+run_name: baseline_mimic
+seed: 42
+
+labels_file: mimic/labels_v1.csv      # in data/processed/
+features_file: mimic/features_v1.csv  # in data/processed/
+
+tasks: [task_a, task_b]
+# Models are fitted on "train" (tuning by cross-validation inside train) and evaluated here.
+# Keep "val" during development; switch to "test" ONCE for the final results.
+evaluate_on: val
+
+# Feature sets: column names or patterns (clin_* = clinical data, ecg_* = ECG machine data)
+feature_sets:
+  age_sex: [clin_age, clin_female]
+  clinical: ["clin_*"]
+  ecg_machine: ["ecg_*"]
+  clinical_ecg: ["clin_*", "ecg_*"]
+
+models: [logreg, lightgbm]
+
+logreg:                     # L2-regularised logistic regression, C chosen by 5-fold CV on train
+  C_grid: [0.003, 0.01, 0.03, 0.1, 0.3, 1.0]
+  cv_folds: 5
+  max_iter: 5000
+
+lightgbm:                   # conservative settings for small data
+  params:
+    n_estimators: 3000
+    learning_rate: 0.02
+    num_leaves: 7
+    min_child_samples: 30
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.7
+    reg_lambda: 1.0
+  early_stopping_rounds: 100
+  early_stopping_fraction: 0.15   # part of train held out to decide when to stop
+
+# Results are also reported separately for ECGs with / without atrial fibrillation
+subgroup_column: ecg_stmt_atrial_fibrillation
+bootstrap_samples: 1000          # for 95% confidence intervals
+
+# Clinical risk scores evaluated as reference baselines (column in the feature table -> tasks).
+# H2FPEF needs echo values; it is designed for HFpEF vs non-HF, so only task A.
+# All models are also reported on the patients where the score is available ("... available").
+risk_scores:
+  score_h2fpef: [task_a]

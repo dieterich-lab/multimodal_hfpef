@@ -53,5 +53,6 @@ logs/
 .idea/
 .DS_Store
 
-# Claude Code settings (local only)
+# Claude Code settings and project notes for Claude (local only)
 .claude/
+CLAUDE.md

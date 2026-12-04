@@ -1,0 +1,31 @@
+# Runs automatically on every `git commit` (after `uv run pre-commit install`).
+# Run manually on all files with: uv run pre-commit run --all-files
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=1000"]      # block files > 1 MB (data/weights belong elsewhere)
+      - id: detect-private-key
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+      - id: ruff-format
+
+  # Last line of defence: refuse anything staged under data/ or outputs/.
+  - repo: local
+    hooks:
+      - id: no-data-files
+        name: Block files in data/ and outputs/
+        entry: "Data/output files must not be committed"
+        language: fail
+        files: ^(data|outputs)/
+        exclude: (\.gitkeep|data/README\.md)$

@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(data/**)",
+      "Write(data/**)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Bash(git push --force:*)",
+      "Bash(git commit --no-verify:*)"
+    ]
+  }
+}

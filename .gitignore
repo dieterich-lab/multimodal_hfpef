@@ -1,0 +1,62 @@
+# ---------------------------------------------------------------
+# DATA & RESULTS: never commit patient data or large outputs.
+# Folder structure is kept via .gitkeep / README files.
+# ---------------------------------------------------------------
+data/**
+!data/README.md
+!data/*/
+!data/*/.gitkeep
+
+outputs/**
+!outputs/.gitkeep
+
+# Model weights / large binaries (wherever they appear)
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.h5
+*.hdf5
+*.npy
+*.npz
+*.pkl
+*.parquet
+*.nii
+*.nii.gz
+*.dcm
+*.zip
+*.tar
+*.tar.gz
+
+# Secrets
+.env
+.env.*
+*.key
+*.pem
+
+# Python / env
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.ruff_cache/
+
+# Experiment-tracker local dirs
+wandb/
+mlruns/
+lightning_logs/
+
+# SLURM logs
+slurm-*.out
+logs/
+
+# Editors / OS
+.history/
+.vscode/
+.idea/
+.DS_Store
+
+# Claude Code personal settings (shared settings.json IS committed)
+.claude/settings.local.json

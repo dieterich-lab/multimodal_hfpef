@@ -1,0 +1,14 @@
+# Default experiment config. Copy this file for new experiments, e.g. configs/baseline_tabular.yaml
+# Every run saves a copy of the config it used into outputs/<run>/config.yaml.
+run_name: default
+seed: 42
+
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+
+# model:
+#   name: ...
+# training:
+#   epochs: ...
+#   lr: ...

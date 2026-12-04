@@ -1,0 +1,143 @@
+# HFpEF cohort definition: criteria and score thresholds.
+# Source: clinical collaborator's email (2026-11-26), based on ESC HFA-PEFF (2019) and H2FPEF (Reddy 2018).
+# Every threshold lives here (tracked in git), so changing a criterion = changing one line.
+# Items marked "TODO(clinician)" must be confirmed in the follow-up meeting.
+
+run_name: cohort
+seed: 42
+
+# Decisions from the clinician meeting (2026-12):
+#   - Two tasks: A = HFpEF vs control1 (no HF), B = HFpEF vs control2 (HFrEF).
+#   - LVEF >= 50 (ESC guideline).
+#   - HF symptoms: NYHA class if available, otherwise an HF diagnosis code.
+#   - Whole study: no valve disease grade II or higher, adults only.
+
+# ---------------------------------------------------------------------------
+# Cases (HFpEF)
+# ---------------------------------------------------------------------------
+hfpef_case:
+  lvef_min: 50                 # LVEF >= 50 (confirmed)
+  hf_symptoms_nyha: [1, 2, 3, 4]   # where NYHA is documented (e.g. Heidelberg ICD I50.11-I50.14)
+  hf_diagnosis_if_no_nyha: true    # confirmed: HF diagnosis code replaces NYHA if not available
+  ntprobnp_min_sr: 125         # pg/ml, sinus rhythm
+  ntprobnp_min_af: 365         # pg/ml, atrial fibrillation (paroxysmal or permanent)
+  # Open: these are outpatient cut-offs; test a higher cut-off for inpatients/ED as a check.
+
+# Alternative definition if echo E/e' and PASP ARE available: LVEF + H2FPEF score (see below).
+hfpef_case_h2fpef:
+  enabled: false               # switch on only for cohorts with E/e' and PASP
+  lvef_min: 50
+  h2fpef_min: 6                # TODO(clinician): which cut-off? (original paper: 6-9 = high, >90% probability)
+
+# ---------------------------------------------------------------------------
+# Exclusions (applied to cases AND controls)
+# ---------------------------------------------------------------------------
+exclusions:
+  min_age: 18                        # adults only
+  valve_disease_min_grade: 2         # confirmed: exclude patients with valve disease grade II or more
+  # MIMIC echo grades counted as "grade II or more" (value starts with one of these).
+  # "mild-moderate (1-2+)" is NOT counted.
+  valve_grade2_prefixes: [mod, severe, very severe, torrential, low flow]
+  exclude_prosthetic_valves: true    # valve replacement / ring / clip (echo fields + ICD codes)
+  valve_exclusion: any_time          # any_time (clinician: "no patient with valve disorders")
+                                     # or up_to_echo (only valve findings at/before the echo)
+  any_previous_lvef_below: 50        # cases and control1 only: no earlier echo with LVEF < 50%
+  # Not excluded in the main analysis (possible sensitivity analysis later):
+  #   HCM, cardiac amyloidosis, constrictive pericarditis, dialysis, heart transplant
+
+# ---------------------------------------------------------------------------
+# Controls (confirmed 2026-12)
+# NT-proBNP thresholds are the same as for cases (125 sinus rhythm / 365 AF).
+# ---------------------------------------------------------------------------
+control1:                      # task A: no heart failure
+  lvef_min: 50
+  hf_diagnosis: never          # no HF diagnosis code at any time
+  ntprobnp: below_threshold
+control2:                      # task B: HFrEF
+  lvef_below: 50
+  hf_diagnosis: required
+  ntprobnp: above_threshold
+  # A patient who is also a case (at another echo) is kept as a case only.
+
+# ---------------------------------------------------------------------------
+# Diagnosis codes (MIMIC stores ICD codes without the dot, matched by prefix)
+# ---------------------------------------------------------------------------
+icd_codes:
+  heart_failure:
+    icd10: [I50, I110, I130, I132]
+    icd9: ["428", "40201", "40211", "40291", "40401", "40403", "40411", "40413", "40491", "40493"]
+  atrial_fibrillation:
+    icd10: [I48]
+    icd9: ["42731"]
+  prosthetic_valve:
+    icd10: [Z952, Z953, Z954]
+    icd9: [V433, V422]
+# Comorbidities for the cohort description (Table 1): coded at/before the echo
+comorbidity_codes:
+  hypertension: {icd10: [I10, I11, I12, I13, I15], icd9: ["401", "402", "403", "404", "405"]}
+  diabetes: {icd10: [E10, E11, E13], icd9: ["250"]}
+  obesity: {icd10: [E66], icd9: ["2780"]}
+  chronic_kidney_disease: {icd10: [N18], icd9: ["585"]}
+  coronary_artery_disease: {icd10: [I20, I21, I22, I23, I24, I25], icd9: ["410", "411", "412", "413", "414"]}
+  copd: {icd10: [J44], icd9: ["491", "492", "496"]}
+# HF diagnosis "at the echo" = an HF-coded hospital stay that started before the echo
+# or at most this many days after it (codes are given per stay).
+hf_diagnosis_max_days_after_echo: 1
+
+# ---------------------------------------------------------------------------
+# Time windows: how close measurements must be to count as "the same episode"
+# The closest ECG and the closest NT-proBNP to each echo are used.
+# ---------------------------------------------------------------------------
+time_windows_days:
+  echo_to_ntprobnp: 7          # our default (keeps ~85% of patients vs 90 days)
+  echo_to_nyha: 7              # our default
+  ecg_to_echo: 7               # our default
+
+# Sensitivity analysis: the funnel is repeated for every combination of these windows.
+# The closest ECG and the closest NT-proBNP to each echo are used.
+sensitivity:
+  ecg_to_echo_days: [7, 14, 30, 90]
+  echo_to_ntprobnp_days: [7, 30]
+
+# ---------------------------------------------------------------------------
+# Clinical scores (used as baselines)
+# ---------------------------------------------------------------------------
+h2fpef_score:                  # 0-9 points
+  bmi_over_30: 2
+  two_or_more_antihypertensives: 1   # diuretics counted (as in Reddy 2018)
+  atrial_fibrillation: 3             # paroxysmal or persistent
+  pasp_over_35_mmhg: 1               # echo
+  age_over_60: 1
+  e_over_e_prime_over_9: 1           # echo
+
+# How the H2FPEF inputs are obtained in MIMIC (scripts/describe_cohort_mimic.py)
+h2fpef_inputs:
+  high_probability_min: 6      # score >= 6: high probability of HFpEF (Reddy 2018)
+  low_probability_max: 1       # score 0-1: low probability
+  rap_mmhg: 5                  # PASP = TR gradient (or 4 x TR velocity^2) + assumed right atrial pressure
+  bmi_window_days: 365         # BMI from echo height/weight, else closest outpatient BMI (OMR) within this
+  medication_window_days: 7    # antihypertensive prescriptions started within +-N days of the echo
+  # Drug names (matched in the prescription name, lower case). Each distinct drug counts once.
+  antihypertensives:
+    ace_inhibitors: [lisinopril, enalapril, captopril, ramipril, benazepril, quinapril, fosinopril, trandolapril]
+    arbs: [losartan, valsartan, irbesartan, candesartan, olmesartan, telmisartan]
+    beta_blockers: [metoprolol, atenolol, carvedilol, bisoprolol, labetalol, nebivolol, propranolol, nadolol]
+    calcium_channel_blockers: [amlodipine, nifedipine, diltiazem, verapamil, felodipine, isradipine, nicardipine]
+    diuretics: [furosemide, torsemide, bumetanide, hydrochlorothiazide, chlorthalidone, metolazone,
+                indapamide, spironolactone, eplerenone, triamterene, amiloride]
+    others: [hydralazine, clonidine, doxazosin, terazosin, prazosin, minoxidil, methyldopa]
+
+hfa_peff_score:                # major = 2 points, minor = 1 point; max 2 per domain
+  hfpef_if_points_min: 5       # 2-4 = intermediate (needs stress test / invasive measurement)
+  functional:                  # echo
+    major: {septal_e_prime_below: 7, lateral_e_prime_below: 10, avg_e_over_e_prime_min: 15, tr_velocity_over: 2.8}
+    minor: {avg_e_over_e_prime_range: [9, 14], gls_below_percent: 16}
+  morphological:               # echo
+    major: {lavi_over: 34, lvmi_min_m_w: [149, 122], rwt_over: 0.42}   # LVMI AND RWT
+    minor: {lavi_range: [29, 34], lvmi_over_m_w: [115, 95], rwt_over: 0.42, lv_wall_thickness_min_mm: 12}
+  biomarker_sr:
+    major: {ntprobnp_over: 220, bnp_over: 80}
+    minor: {ntprobnp_range: [125, 220], bnp_range: [35, 80]}
+  biomarker_af:
+    major: {ntprobnp_over: 660, bnp_over: 240}
+    minor: {ntprobnp_range: [365, 660], bnp_range: [105, 240]}

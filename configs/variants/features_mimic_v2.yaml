@@ -1,0 +1,5 @@
+# Features for label variant v2 (same feature definitions as configs/features_mimic.yaml)
+base: configs/features_mimic.yaml
+run_name: features_mimic_v2
+labels_file: mimic/labels_v2.csv
+output_file: mimic/features_v2.csv

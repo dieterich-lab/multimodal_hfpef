@@ -12,12 +12,17 @@ tasks: [task_a, task_b]
 # Keep "val" during development; switch to "test" ONCE for the final results.
 evaluate_on: val
 
-# Feature sets: column names or patterns (clin_* = clinical data, ecg_* = ECG machine data)
+# Feature sets: column names or patterns (clin_* = clinical data, ecg_* = ECG machine data),
+# or {include: [...], exclude: [...]}
 feature_sets:
   age_sex: [clin_age, clin_female]
   clinical: ["clin_*"]
   ecg_machine: ["ecg_*"]
   clinical_ecg: ["clin_*", "ecg_*"]
+  age_sex_ecg: [clin_age, clin_female, "ecg_*"]       # does the ECG add beyond age + sex?
+  clinical_no_kidney:                                  # kidney values also raise NT-proBNP
+    include: ["clin_*"]
+    exclude: [clin_lab_creatinine, clin_lab_urea_nitrogen, clin_dx_chronic_kidney_disease]
 
 models: [logreg, lightgbm]
 
@@ -48,3 +53,18 @@ bootstrap_samples: 1000          # for 95% confidence intervals
 # All models are also reported on the patients where the score is available ("... available").
 risk_scores:
   score_h2fpef: [task_a]
+
+# Extra evaluation subsets (to see how patient selection / label definition affect results)
+extra_subsets:
+  age_groups: [[18, 65], [65, 120]]   # [from, to) in years: within an age group, age cannot help much
+  clear_cases:                        # cases with NT-proBNP above the HFA-PEFF "major" cut-offs
+    ntprobnp_sr: 220                  # (all controls kept): how much do borderline labels matter?
+    ntprobnp_af: 660
+
+# Paired comparisons [first, second]: AUROC(second) - AUROC(first) on the same patients
+comparisons:
+  - [age_sex, age_sex_ecg]            # ECG beyond age + sex
+  - [clinical, clinical_ecg]          # ECG beyond clinical data
+  - [age_sex, clinical]               # clinical data beyond age + sex
+  - [clinical, clinical_no_kidney]    # effect of removing kidney values
+comparison_subsets: ["age 18-64", "age 65-119", "no AF on ECG", "clear cases only"]

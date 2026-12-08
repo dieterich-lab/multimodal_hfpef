@@ -1,0 +1,5 @@
+# Baseline models for label variant v2 (same models / settings as configs/baseline_mimic.yaml)
+base: configs/baseline_mimic.yaml
+run_name: baseline_mimic_v2
+labels_file: mimic/labels_v2.csv
+features_file: mimic/features_v2.csv

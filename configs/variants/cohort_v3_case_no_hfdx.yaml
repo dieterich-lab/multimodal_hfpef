@@ -1,0 +1,10 @@
+# Sensitivity analysis (label definition): cases WITHOUT the HF-diagnosis requirement,
+# i.e. HFpEF = LVEF >= 50 + NT-proBNP above threshold (original guideline-style definition).
+# Everything else as in configs/cohort.yaml.
+base: configs/cohort.yaml
+run_name: cohort_v3
+hfpef_case:
+  require_hf_diagnosis: false
+labels:
+  output_file: mimic/labels_v3.csv
+  reuse_splits_from: mimic/labels_v1.csv

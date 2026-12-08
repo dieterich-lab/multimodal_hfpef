@@ -4,6 +4,9 @@ Rules: configs/cohort.yaml (primary `time_windows_days`), implemented in
 src/multimodal_hfpef/mimic.py. One row per patient = the first qualifying echo (index echo)
 with its closest ECG. Splits are at patient level, stratified by group, seeded from the config.
 
+With `labels.reuse_splits_from`, patients already in that earlier label table keep their split
+(so label variants can be compared on mostly the same patients); new patients are split randomly.
+
 Columns:
     subject_id, group (case / control1 / control2), split (train / val / test)
     task_a   1 = HFpEF case, 0 = control1 (no HF), empty for control2
@@ -36,7 +39,7 @@ def assign_splits(df: pd.DataFrame, fractions: dict, seed: int) -> pd.Series:
     rng = np.random.default_rng(seed)
     split = pd.Series(index=df.index, dtype=object)
     for g in GROUPS:
-        rows = rng.permutation(df.index[df.group == g].to_numpy())
+        rows = rng.permutation(df.index[df.group == g].to_numpy(copy=True))  # writable copy
         cuts = np.round(np.cumsum(list(fractions.values())) * len(rows)).astype(int)
         start = 0
         for name, end in zip(fractions, cuts, strict=True):
@@ -65,7 +68,17 @@ def main() -> None:
     )
     assert labels.subject_id.is_unique, "a patient is in more than one group"
     labels = labels.sort_values("subject_id", key=lambda s: s.astype(int), ignore_index=True)
-    labels["split"] = assign_splits(labels, cfg["labels"]["split_fractions"], cfg["seed"])
+    fractions = cfg["labels"]["split_fractions"]
+    reuse = cfg["labels"].get("reuse_splits_from")
+    if reuse:  # keep each patient's split from an earlier label table (comparable variants)
+        old = pd.read_csv(
+            PROCESSED / reuse, dtype={"subject_id": str}, usecols=["subject_id", "split"]
+        )
+        labels["split"] = labels.subject_id.map(old.set_index("subject_id").split)
+        new = labels.split.isna()
+        labels.loc[new, "split"] = assign_splits(labels[new], fractions, cfg["seed"])
+    else:
+        labels["split"] = assign_splits(labels, fractions, cfg["seed"])
     labels["task_a"] = labels.group.map({"case": 1, "control1": 0}).astype("Int8")
     labels["task_b"] = labels.group.map({"case": 1, "control2": 0}).astype("Int8")
     labels = labels.rename(

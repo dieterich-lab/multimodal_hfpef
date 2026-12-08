@@ -35,9 +35,21 @@ def _git(*args: str) -> str:
         return "unknown"
 
 
+def _merge(base: dict, override: dict) -> dict:
+    out = dict(base)
+    for k, v in override.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 def load_config(path: str | Path) -> dict:
+    """Load a YAML config. A config with `base: configs/<other>.yaml` starts from that file and
+    only overrides the keys it lists (used for variants, e.g. a different control definition)."""
     with open(path) as f:
-        return yaml.safe_load(f)
+        cfg = yaml.safe_load(f)
+    if "base" in cfg:
+        cfg = _merge(load_config(ROOT / cfg.pop("base")), cfg)
+    return cfg
 
 
 def set_seed(seed: int) -> None:

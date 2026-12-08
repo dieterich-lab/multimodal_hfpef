@@ -19,6 +19,7 @@ hfpef_case:
   lvef_min: 50                 # LVEF >= 50 (confirmed)
   hf_symptoms_nyha: [1, 2, 3, 4]   # where NYHA is documented (e.g. Heidelberg ICD I50.11-I50.14)
   hf_diagnosis_if_no_nyha: true    # confirmed: HF diagnosis code replaces NYHA if not available
+  require_hf_diagnosis: true       # false = cases by LVEF + NT-proBNP only (sensitivity analysis)
   ntprobnp_min_sr: 125         # pg/ml, sinus rhythm
   ntprobnp_min_af: 365         # pg/ml, atrial fibrillation (paroxysmal or permanent)
   # Open: these are outpatient cut-offs; test a higher cut-off for inpatients/ED as a check.
@@ -52,7 +53,7 @@ exclusions:
 control1:                      # task A: no heart failure
   lvef_min: 50
   hf_diagnosis: never          # no HF diagnosis code at any time
-  ntprobnp: below_threshold
+  ntprobnp: below_threshold    # or not_required (sensitivity: excluded only if measured and high)
 control2:                      # task B: HFrEF
   lvef_below: 50
   hf_diagnosis: required

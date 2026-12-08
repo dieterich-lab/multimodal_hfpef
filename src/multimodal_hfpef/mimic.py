@@ -274,8 +274,12 @@ def build_cohort(cfg: dict, data: dict, windows: list[tuple[int, int]]):
         "case": [
             (f"5. LVEF >= {case['lvef_min']}", e.lvef >= case["lvef_min"]),
             (f"6. no previous LVEF < {excl['any_previous_lvef_below']}", no_prev_low),
-            ("7. HF diagnosis at/before the echo", hf_at_echo),
-        ],
+        ]
+        + (
+            [("7. HF diagnosis at/before the echo", hf_at_echo)]
+            if case.get("require_hf_diagnosis", True)
+            else []
+        ),
         "control1": [
             (f"5. LVEF >= {c1['lvef_min']}", e.lvef >= c1["lvef_min"]),
             (f"6. no previous LVEF < {excl['any_previous_lvef_below']}", no_prev_low),
@@ -301,14 +305,16 @@ def build_cohort(cfg: dict, data: dict, windows: list[tuple[int, int]]):
 
     rows, finals = [], {}
     for ecg_days, nt_days in windows:
-        r, f = _window_funnel(subsets, ecg_pairs, nt_pairs, af, case, ecg_days, nt_days)
+        r, f = _window_funnel(subsets, ecg_pairs, nt_pairs, af, cfg, ecg_days, nt_days)
         rows += r
         finals[(ecg_days, nt_days)] = f
     return pd.DataFrame(base_rows), pd.DataFrame(rows), finals
 
 
-def _window_funnel(subsets, ecg_pairs, nt_pairs, af, case, ecg_days, nt_days):
+def _window_funnel(subsets, ecg_pairs, nt_pairs, af, cfg, ecg_days, nt_days):
     """Window-dependent steps for one combination of time windows."""
+    case = cfg["hfpef_case"]
+    c1_nt_required = cfg["control1"].get("ntprobnp", "below_threshold") == "below_threshold"
     rows = []
     ecg_sel = ecg_pairs[ecg_pairs.days_apart <= ecg_days].set_index("echo_id")
     nt_sel = nt_pairs[nt_pairs.days_apart <= nt_days].set_index("echo_id")
@@ -333,8 +339,10 @@ def _window_funnel(subsets, ecg_pairs, nt_pairs, af, case, ecg_days, nt_days):
         d = subsets[g]
         d = d[d.echo_id.isin(ecg_ok.index)]
         log(g, f"closest ECG within {ecg_days} days", d)
-        d = d[d.echo_id.isin(nt_ok.index)]
-        log(g, f"NT-proBNP within {nt_days} days", d)
+        nt_optional = g == "control1" and not c1_nt_required
+        if not nt_optional:
+            d = d[d.echo_id.isin(nt_ok.index)]
+            log(g, f"NT-proBNP within {nt_days} days", d)
         # NT-proBNP closest in time to the echo; threshold depends on AF (ever coded, proxy)
         d = d.assign(
             nt=d.echo_id.map(nt_ok),
@@ -346,16 +354,20 @@ def _window_funnel(subsets, ecg_pairs, nt_pairs, af, case, ecg_days, nt_days):
             nt_time=d.echo_id.map(nt_sel.lab_time),
         )
         thr = d.af.map({True: case["ntprobnp_min_af"], False: case["ntprobnp_min_sr"]})
-        if g == "control1":
+        if nt_optional:  # NT-proBNP not required, but excluded if measured and above threshold
+            d = d[d.nt.isna() | (d.nt < thr)]
+            log(g, f"NT-proBNP missing or below threshold {thr_txt}", d)
+        elif g == "control1":
             d = d[d.nt < thr]
             log(g, f"NT-proBNP below threshold {thr_txt}", d)
         else:
             d = d[d.nt > thr]
             log(g, f"NT-proBNP above threshold {thr_txt}", d)
         final[g] = d
-    c2 = final["control2"]
-    final["control2"] = c2[~c2.subject_id.isin(final["case"].subject_id)]
-    log("control2", "not also a case", final["control2"])
+    for g in ["control1", "control2"]:  # one label per patient: cases win
+        c = final[g]
+        final[g] = c[~c.subject_id.isin(final["case"].subject_id)]
+        log(g, "not also a case", final[g])
     for g in GROUPS:
         d = final[g]
         log(g, "FINAL", d)

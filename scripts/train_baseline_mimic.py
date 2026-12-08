@@ -2,13 +2,17 @@
 
 For every task x feature set x model: fit on the train split (hyperparameters chosen inside
 train), predict the evaluation split (`evaluate_on`: val during development, test once at the
-end) and report AUROC / AUPRC with bootstrap 95% CIs, overall and for ECGs without / with AF.
+end) and report AUROC / AUPRC with bootstrap 95% CIs, overall and in subsets:
+ECGs without / with AF, age groups, and "clear cases" (NT-proBNP well above the threshold).
+Paired comparisons (`comparisons:`) give the AUROC difference between two feature sets on the
+same patients, with a bootstrap 95% CI (e.g. does the ECG add anything beyond age + sex?).
 
 Outputs in the run folder (small; predictions are patient-level and stay in outputs/):
     metrics.csv                 one row per task / feature set / model / subgroup
                                 (risk scores such as H2FPEF are added as their own "model")
     predictions_<split>.csv     subject_id, task, feature_set, model, y, p
     lightgbm_importance.csv     feature importance (gain) per task and feature set
+    comparisons.csv             paired AUROC differences between feature sets
 
 Run:  sbatch --job-name=baseline scripts/job.sh scripts/train_baseline_mimic.py \
           configs/baseline_mimic.yaml
@@ -33,8 +37,16 @@ from multimodal_hfpef.run import start_run
 FORBIDDEN = ("lvef", "ntprobnp", "bnp", "nyha", "label_")  # label variables: never features
 
 
-def select_columns(columns, patterns):
-    cols = [c for c in columns if any(fnmatch.fnmatch(c, p) for p in patterns)]
+def select_columns(columns, spec):
+    """spec = list of names/patterns, or {include: [...], exclude: [...]}."""
+    include = spec["include"] if isinstance(spec, dict) else spec
+    exclude = spec.get("exclude", []) if isinstance(spec, dict) else []
+    cols = [
+        c
+        for c in columns
+        if any(fnmatch.fnmatch(c, p) for p in include)
+        and not any(fnmatch.fnmatch(c, p) for p in exclude)
+    ]
     bad = [c for c in cols if any(f in c.lower() for f in FORBIDDEN)]
     if bad:
         raise ValueError(f"label variables selected as features: {bad}")
@@ -75,6 +87,37 @@ def bootstrap_ci(y, p, metric, n, rng):
     return np.percentile(vals, [2.5, 97.5])
 
 
+def paired_delta(y, p1, p2, n, rng):
+    """AUROC(p2) - AUROC(p1) on the same patients, bootstrap 95% CI and two-sided p-value."""
+    y, p1, p2 = np.asarray(y), np.asarray(p1), np.asarray(p2)
+    deltas = []
+    for _ in range(n):
+        i = rng.integers(0, len(y), len(y))
+        if y[i].min() != y[i].max():
+            deltas.append(roc_auc_score(y[i], p2[i]) - roc_auc_score(y[i], p1[i]))
+    deltas = np.asarray(deltas)
+    lo, hi = np.percentile(deltas, [2.5, 97.5])
+    p_value = min(1.0, 2 * min((deltas <= 0).mean(), (deltas >= 0).mean()))
+    return roc_auc_score(y, p2) - roc_auc_score(y, p1), lo, hi, p_value
+
+
+def make_subsets(ev, y_ev, cfg):
+    """Boolean masks (aligned with ev) for the evaluation subsets."""
+    sub_col = cfg["subgroup_column"]
+    subsets = {
+        "all": np.ones(len(ev), bool),
+        "no AF on ECG": (ev[sub_col] == 0).to_numpy(),
+        "AF on ECG": (ev[sub_col] == 1).to_numpy(),
+    }
+    ex = cfg["extra_subsets"]
+    for lo, hi in ex["age_groups"]:
+        subsets[f"age {lo}-{hi - 1}"] = ev.clin_age.between(lo, hi - 1).to_numpy()
+    sc = ex["clear_cases"]  # cases far above the label threshold, all controls kept
+    thr = np.where(ev.af_ever, sc["ntprobnp_af"], sc["ntprobnp_sr"])
+    subsets["clear cases only"] = ((y_ev == 0) | (ev.label_ntprobnp > thr)).to_numpy()
+    return subsets
+
+
 def evaluate(y, p, n_boot, rng, probabilities=True):
     """AUROC / AUPRC with bootstrap CIs; Brier score only for probabilities (not for scores)."""
     y, p = np.asarray(y), np.asarray(p)
@@ -98,19 +141,17 @@ def main() -> None:
 
     labels = pd.read_csv(PROCESSED / cfg["labels_file"], dtype={"subject_id": str})
     feats = pd.read_csv(PROCESSED / cfg["features_file"], dtype={"subject_id": str})
-    df = labels[["subject_id", "split", *cfg["tasks"]]].merge(feats, on="subject_id")
-    sub_col = cfg["subgroup_column"]
+    # label_ntprobnp / af_ever are used ONLY to define evaluation subsets, never as features
+    keep = ["subject_id", "split", "label_ntprobnp", "af_ever", *cfg["tasks"]]
+    df = labels[keep].merge(feats, on="subject_id")
 
-    metrics, preds, importance = [], [], []
+    metrics, preds, importance, comparisons = [], [], [], []
     for task in cfg["tasks"]:
         d = df[df[task].notna()]
         train, ev = d[d.split == "train"], d[d.split == split_eval]
         y_tr, y_ev = train[task].astype(int), ev[task].astype(int)
-        subsets = {
-            "all": np.ones(len(ev), bool),
-            "no AF on ECG": (ev[sub_col] == 0).to_numpy(),
-            "AF on ECG": (ev[sub_col] == 1).to_numpy(),
-        }
+        subsets = make_subsets(ev, y_ev, cfg)
+        task_preds = {}
         # Risk scores: fair comparison = all models also evaluated on patients with the score
         scores = [s for s, tasks in cfg["risk_scores"].items() if task in tasks]
         for sc in scores:
@@ -129,6 +170,7 @@ def main() -> None:
                         )
                     ]
                 p = model.predict_proba(ev[cols])[:, 1]
+                task_preds[(fs_name, model_name)] = p
                 for sub_name, mask in subsets.items():
                     r = evaluate(y_ev[mask], p[mask], cfg["bootstrap_samples"], rng)
                     metrics.append(
@@ -155,6 +197,29 @@ def main() -> None:
                     )
                 )
                 print(f"done: {task} / {fs_name} / {model_name}", flush=True)
+        for first, second in cfg["comparisons"]:
+            for model_name in cfg["models"]:
+                for sub_name in ["all", *cfg["comparison_subsets"]]:
+                    mask = subsets[sub_name]
+                    d_auc, lo, hi, pv = paired_delta(
+                        y_ev[mask],
+                        task_preds[(first, model_name)][mask],
+                        task_preds[(second, model_name)][mask],
+                        cfg["bootstrap_samples"],
+                        rng,
+                    )
+                    comparisons.append(
+                        {
+                            "task": task,
+                            "model": model_name,
+                            "subset": sub_name,
+                            "comparison": f"{second} vs {first}",
+                            "delta_auroc": d_auc,
+                            "delta_lo": lo,
+                            "delta_hi": hi,
+                            "p_value": pv,
+                        }
+                    )
         for sc in scores:  # the score itself is the prediction (no training)
             p = ev[sc].to_numpy(dtype=float)
             for sub_name, mask in subsets.items():
@@ -176,6 +241,8 @@ def main() -> None:
     m.to_csv(run_dir / "metrics.csv", index=False)
     pd.concat(preds).to_csv(run_dir / f"predictions_{split_eval}.csv", index=False)
     pd.DataFrame(importance).to_csv(run_dir / "lightgbm_importance.csv", index=False)
+    comp = pd.DataFrame(comparisons).round(3)
+    comp.to_csv(run_dir / "comparisons.csv", index=False)
 
     pd.set_option("display.width", 220, "display.max_rows", 200)
     m["AUROC (95% CI)"] = m.apply(
@@ -186,6 +253,8 @@ def main() -> None:
     )
     show = ["task", "subset", "feature_set", "model", "n", "n_pos", "AUROC (95% CI)"]
     print(m[[*show, "AUPRC (95% CI)"]].to_string(index=False))
+    print("\nPaired AUROC differences (second minus first, same patients):")
+    print(comp.to_string(index=False))
 
 
 if __name__ == "__main__":

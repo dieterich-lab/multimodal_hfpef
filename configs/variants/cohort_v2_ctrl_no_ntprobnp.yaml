@@ -1,0 +1,10 @@
+# Sensitivity analysis (patient selection): control1 WITHOUT the NT-proBNP requirement.
+# No HF, LVEF >= 50, no previous LVEF < 50; excluded only if NT-proBNP was measured and high.
+# Everything else as in configs/cohort.yaml.
+base: configs/cohort.yaml
+run_name: cohort_v2
+control1:
+  ntprobnp: not_required
+labels:
+  output_file: mimic/labels_v2.csv
+  reuse_splits_from: mimic/labels_v1.csv   # same split for patients already in v1

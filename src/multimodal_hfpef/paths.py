@@ -16,6 +16,8 @@ HD_EHR = Path("/prj/acribis/Study/exports/acribis_ehr_heidelberg/pseukompletteLi
 # Dataset 2: MIMIC-IV v2.2 (+ ECG matched subset, ED, notes)
 MIMIC = Path("/biodb/mimic-iv")
 MIMIC_HOSP = MIMIC / "mimic-iv-2.2" / "hosp"
+MIMIC_ICU = MIMIC / "mimic-iv-2.2" / "icu"
+MIMIC_ED = MIMIC / "mimic-iv-ed" / "2.2" / "ed"
 MIMIC_ECG = MIMIC / "mimic-iv-ecg-diagnostic-electrocardiogram-matched-subset-1.0"
 MIMIC_NOTE = MIMIC / "mimic-iv-note" / "2.2" / "note"
 # MIMIC-IV-ECHO v1.0.1: only the small tables (no DICOM images), downloaded by the user

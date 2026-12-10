@@ -15,10 +15,11 @@ import gzip
 
 import pandas as pd
 
-from multimodal_hfpef.paths import MIMIC_ECG, MIMIC_ECHO, MIMIC_HOSP
+from multimodal_hfpef.paths import MIMIC_ECG, MIMIC_ECHO, MIMIC_ED, MIMIC_HOSP, MIMIC_ICU
 
 NTPROBNP_ITEMID = "50963"  # MIMIC-IV hosp lab item "NTproBNP"
 GROUPS = ["case", "control1", "control2"]
+CARE_SETTINGS = ["icu", "ed", "inpatient", "outpatient"]  # priority order (see care_setting)
 VALVE_COLS = [
     "mitral_regurg",
     "aortic_regurg",
@@ -160,6 +161,31 @@ def load_diagnoses() -> pd.DataFrame:
         parse_dates=["admittime", "dischtime"],
     )
     return dx.merge(adm, on="hadm_id", how="left")
+
+
+def care_setting(idx: pd.DataFrame) -> pd.Series:
+    """Where each patient was at `index_time` (idx: subject_id, index_time; one row per patient).
+
+    icu (ICU stay) > ed (emergency department stay) > inpatient (hospital stay) > outpatient
+    (none of these). Used to check whether models learn the care setting instead of the disease.
+    """
+    stays = {  # lowest priority first: later settings overwrite earlier ones
+        "inpatient": (MIMIC_HOSP / "admissions.csv.gz", "admittime", "dischtime"),
+        "ed": (MIMIC_ED / "edstays.csv.gz", "intime", "outtime"),
+        "icu": (MIMIC_ICU / "icustays.csv.gz", "intime", "outtime"),
+    }
+    setting = pd.Series("outpatient", index=idx.subject_id, name="care_setting")
+    for name, (path, start, end) in stays.items():
+        s = pd.read_csv(
+            path,
+            usecols=["subject_id", start, end],
+            dtype={"subject_id": str},
+            parse_dates=[start, end],
+        )
+        m = idx[["subject_id", "index_time"]].merge(s, on="subject_id")
+        inside = set(m.loc[(m.index_time >= m[start]) & (m.index_time <= m[end]), "subject_id"])
+        setting[setting.index.isin(inside)] = name
+    return setting
 
 
 def load_all(cfg: dict) -> dict:

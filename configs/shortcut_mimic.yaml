@@ -1,0 +1,35 @@
+# Shortcut check (scripts/train_baseline_mimic.py): does the model learn HOW a patient was
+# treated (care setting, which tests were done) instead of the disease itself?
+#   1. Missing values: clinical models without "was missing" information (median imputation only)
+#   2. Measurement pattern only: which values are missing + prescriptions recorded + admissions
+#   3. Care setting at the ECG (icu / ed / inpatient / outpatient): alone, and does the ECG add
+#      beyond age + sex + setting? Results are also reported within each care setting.
+# All other settings (labels v1, models, splits, evaluation on val) as in baseline_mimic.yaml.
+# The base feature sets (age_sex, clinical, ...) are kept, so everything is in one run.
+
+base: configs/baseline_mimic.yaml
+run_name: shortcut_mimic
+
+care_setting: true      # adds setting_* columns, per-setting results and shortcut_summary.csv
+risk_scores: null       # H2FPEF not needed here
+
+feature_sets:
+  clinical_no_missing_indicator:
+    include: ["clin_*"]
+    missing_indicator: false
+  clinical_ecg_no_missing_indicator:
+    include: ["clin_*", "ecg_*"]
+    missing_indicator: false
+  measurement_pattern: ["miss_*", clin_has_rx_data, clin_n_admissions_1y]   # no values at all
+  care_setting: ["setting_*"]
+  age_sex_setting: [clin_age, clin_female, "setting_*"]
+  age_sex_setting_ecg: [clin_age, clin_female, "setting_*", "ecg_*"]
+
+comparisons:
+  - [clinical, clinical_no_missing_indicator]          # how much comes from "was missing"?
+  - [clinical_ecg, clinical_ecg_no_missing_indicator]
+  - [age_sex, age_sex_setting]                         # care setting beyond age + sex
+  - [age_sex_setting, age_sex_setting_ecg]             # ECG beyond age + sex + care setting
+  - [age_sex, age_sex_ecg]                             # ECG beyond age + sex, within settings
+  - [clinical, clinical_ecg]
+comparison_subsets: ["setting: outpatient", "setting: hospital (icu/ed/inpatient)"]

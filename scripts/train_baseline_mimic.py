@@ -13,6 +13,15 @@ Outputs in the run folder (small; predictions are patient-level and stay in outp
     predictions_<split>.csv     subject_id, task, feature_set, model, y, p
     lightgbm_importance.csv     feature importance (gain) per task and feature set
     comparisons.csv             paired AUROC differences between feature sets
+    shortcut_summary.csv        (with `care_setting: true`) % per group: care setting at the ECG
+                                and missing values (aggregate only)
+
+Shortcut check (configs/shortcut_mimic.yaml): does the model learn HOW a patient was treated
+instead of the disease? Extra columns available to feature sets:
+    miss_<feature>   1 = clinical value missing (e.g. lab not measured in the last year)
+    setting_<name>   care setting at the ECG: icu / ed / inpatient / outpatient
+A feature set {include: [...], missing_indicator: false} uses median imputation only (no
+"was missing" information, also for LightGBM), and results are also reported per care setting.
 
 Run:  sbatch --job-name=baseline scripts/job.sh scripts/train_baseline_mimic.py \
           configs/baseline_mimic.yaml
@@ -31,6 +40,7 @@ from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from multimodal_hfpef.mimic import CARE_SETTINGS, care_setting
 from multimodal_hfpef.paths import PROCESSED
 from multimodal_hfpef.run import start_run
 
@@ -53,10 +63,10 @@ def select_columns(columns, spec):
     return cols
 
 
-def fit_logreg(X, y, cfg, seed):
+def fit_logreg(X, y, cfg, seed, missing_indicator=True):
     cv = StratifiedKFold(cfg["cv_folds"], shuffle=True, random_state=seed)
     model = make_pipeline(
-        SimpleImputer(strategy="median", add_indicator=True),
+        SimpleImputer(strategy="median", add_indicator=missing_indicator),
         StandardScaler(),
         LogisticRegressionCV(Cs=cfg["C_grid"], cv=cv, scoring="roc_auc", max_iter=cfg["max_iter"]),
     )
@@ -90,6 +100,8 @@ def bootstrap_ci(y, p, metric, n, rng):
 def paired_delta(y, p1, p2, n, rng):
     """AUROC(p2) - AUROC(p1) on the same patients, bootstrap 95% CI and two-sided p-value."""
     y, p1, p2 = np.asarray(y), np.asarray(p1), np.asarray(p2)
+    if len(y) == 0 or y.min() == y.max():  # e.g. a care setting without cases or controls
+        return np.nan, np.nan, np.nan, np.nan
     deltas = []
     for _ in range(n):
         i = rng.integers(0, len(y), len(y))
@@ -115,6 +127,12 @@ def make_subsets(ev, y_ev, cfg):
     sc = ex["clear_cases"]  # cases far above the label threshold, all controls kept
     thr = np.where(ev.af_ever, sc["ntprobnp_af"], sc["ntprobnp_sr"])
     subsets["clear cases only"] = ((y_ev == 0) | (ev.label_ntprobnp > thr)).to_numpy()
+    if "care_setting" in ev:
+        for s in CARE_SETTINGS:
+            subsets[f"setting: {s}"] = (ev.care_setting == s).to_numpy()
+        subsets["setting: hospital (icu/ed/inpatient)"] = (
+            ev.care_setting != "outpatient"
+        ).to_numpy()
     return subsets
 
 
@@ -142,8 +160,22 @@ def main() -> None:
     labels = pd.read_csv(PROCESSED / cfg["labels_file"], dtype={"subject_id": str})
     feats = pd.read_csv(PROCESSED / cfg["features_file"], dtype={"subject_id": str})
     # label_ntprobnp / af_ever are used ONLY to define evaluation subsets, never as features
-    keep = ["subject_id", "split", "label_ntprobnp", "af_ever", *cfg["tasks"]]
+    # (not ecg_time: it would match the "ecg_*" feature pattern)
+    keep = ["subject_id", "group", "split", "label_ntprobnp", "af_ever", *cfg["tasks"]]
     df = labels[keep].merge(feats, on="subject_id")
+    # Missing-value flags (only used by feature sets that ask for miss_*)
+    for c in [c for c in feats.columns if c.startswith("clin_") and feats[c].isna().any()]:
+        df[f"miss_{c.removeprefix('clin_')}"] = df[c].isna().astype(int)
+    if cfg.get("care_setting"):  # where was the patient when the ECG was recorded?
+        idx = labels[["subject_id"]].assign(index_time=pd.to_datetime(labels.ecg_time))
+        df["care_setting"] = df.subject_id.map(care_setting(idx)).to_numpy()
+        for s in CARE_SETTINGS:
+            df[f"setting_{s}"] = (df.care_setting == s).astype(int)
+        flags = [c for c in df.columns if c.startswith(("setting_", "miss_"))]
+        summary = (df.groupby("group")[flags].mean().T * 100).round(1)
+        summary.to_csv(run_dir / "shortcut_summary.csv")
+        print("% of patients per group (care setting at the ECG, missing values):")
+        print(summary.to_string(), "\n", flush=True)
 
     metrics, preds, importance, comparisons = [], [], [], []
     for task in cfg["tasks"]:
@@ -153,23 +185,28 @@ def main() -> None:
         subsets = make_subsets(ev, y_ev, cfg)
         task_preds = {}
         # Risk scores: fair comparison = all models also evaluated on patients with the score
-        scores = [s for s, tasks in cfg["risk_scores"].items() if task in tasks]
+        scores = [s for s, tasks in (cfg.get("risk_scores") or {}).items() if task in tasks]
         for sc in scores:
             subsets[f"{sc} available"] = ev[sc].notna().to_numpy()
         for fs_name, patterns in cfg["feature_sets"].items():
-            cols = select_columns(feats.columns, patterns)
+            cols = select_columns(df.columns, patterns)
+            mi = patterns.get("missing_indicator", True) if isinstance(patterns, dict) else True
+            X_tr, X_ev = train[cols], ev[cols]
+            if not mi:  # no "was missing" information: impute with the train median
+                med = X_tr.median()
+                X_tr, X_ev = X_tr.fillna(med), X_ev.fillna(med)
             for model_name in cfg["models"]:
                 if model_name == "logreg":
-                    model = fit_logreg(train[cols], y_tr, cfg["logreg"], seed)
+                    model = fit_logreg(X_tr, y_tr, cfg["logreg"], seed, mi)
                 else:
-                    model = fit_lightgbm(train[cols], y_tr, cfg["lightgbm"], seed)
+                    model = fit_lightgbm(X_tr, y_tr, cfg["lightgbm"], seed)
                     importance += [
                         {"task": task, "feature_set": fs_name, "feature": c, "gain": g}
                         for c, g in zip(
                             cols, model.booster_.feature_importance("gain"), strict=True
                         )
                     ]
-                p = model.predict_proba(ev[cols])[:, 1]
+                p = model.predict_proba(X_ev)[:, 1]
                 task_preds[(fs_name, model_name)] = p
                 for sub_name, mask in subsets.items():
                     r = evaluate(y_ev[mask], p[mask], cfg["bootstrap_samples"], rng)

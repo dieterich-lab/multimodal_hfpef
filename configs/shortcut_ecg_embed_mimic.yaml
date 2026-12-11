@@ -1,0 +1,31 @@
+# Shortcut check for the ECGFounder embedding (scripts/train_baseline_mimic.py).
+# Does the raw-ECG embedding still add when care setting and measurement pattern are accounted
+# for, or does it mostly recognise WHERE the ECG was recorded (ICU / ED / ward)?
+#   1. ECGFounder beyond age + sex + care setting (vs. machine ECG measurements: +0.01 A / +0.11 B)
+#   2. ECGFounder beyond age + sex WITHIN care settings (outpatient / hospital)
+#   3. ECGFounder beyond the clinical model without "was missing" information
+# Everything else (labels v1, splits, evaluation on val, care_setting columns) as in
+# configs/shortcut_mimic.yaml; embeddings as in configs/baseline_ecg_embed_mimic.yaml.
+
+base: configs/shortcut_mimic.yaml
+run_name: shortcut_ecg_embed_mimic
+
+embedding_files: [mimic/ecg_embed_v1.parquet]   # in data/processed/, matched by ECG study
+models: [logreg]                                # as in baseline_ecg_embed_mimic.yaml
+
+feature_sets:   # added to the baseline and shortcut sets
+  ecgfounder_emb: ["ecgf_emb_*"]
+  age_sex_ecgfounder: [clin_age, clin_female, "ecgf_emb_*"]
+  age_sex_setting_ecgfounder: [clin_age, clin_female, "setting_*", "ecgf_emb_*"]
+  clinical_ecgfounder_no_missing_indicator:
+    include: ["clin_*", "ecgf_emb_*"]
+    missing_indicator: false
+
+comparisons:
+  - [age_sex_setting, age_sex_setting_ecgfounder]       # 1. ECGFounder beyond age + sex + setting
+  - [age_sex_setting_ecg, age_sex_setting_ecgfounder]   #    ... vs. machine measurements
+  - [age_sex, age_sex_ecgfounder]                       # 2. within settings (subsets below)
+  - [age_sex_ecg, age_sex_ecgfounder]
+  - [clinical_no_missing_indicator, clinical_ecgfounder_no_missing_indicator]   # 3.
+  - [care_setting, ecgfounder_emb]                      # ECGFounder vs. care setting alone
+# comparison_subsets (outpatient / hospital) from shortcut_mimic.yaml

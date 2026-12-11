@@ -5,11 +5,17 @@ description = "Multimodal modelling of heart failure with preserved ejection fra
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "huggingface-hub>=2.7.0",
     "lightgbm>=4.7.0",
     "numpy",
     "pandas",
+    "pyarrow>=26.0.1",
     "pyyaml",
     "scikit-learn>=1.9.1",
+    "scipy>=1.18.1",
+    "torch>=2.15.0",
+    "transformers>=5.27.0",
+    "wfdb>=6.2.0",
 ]
 
 [dependency-groups]

@@ -16,6 +16,9 @@ Outputs in the run folder (small; predictions are patient-level and stay in outp
     shortcut_summary.csv        (with `care_setting: true`) % per group: care setting at the ECG
                                 and missing values (aggregate only)
 
+ECG foundation models (configs/baseline_ecg_embed_mimic.yaml): `embedding_files` adds the frozen
+embeddings of the index ECG (ecgf_emb_*, ecgf_dx_*, hub_emb_*; scripts/extract_ecg_embeddings.py).
+
 Shortcut check (configs/shortcut_mimic.yaml): does the model learn HOW a patient was treated
 instead of the disease? Extra columns available to feature sets:
     miss_<feature>   1 = clinical value missing (e.g. lab not measured in the last year)
@@ -157,12 +160,20 @@ def main() -> None:
     seed, split_eval = cfg["seed"], cfg["evaluate_on"]
     rng = np.random.default_rng(seed)
 
-    labels = pd.read_csv(PROCESSED / cfg["labels_file"], dtype={"subject_id": str})
+    labels = pd.read_csv(
+        PROCESSED / cfg["labels_file"], dtype={"subject_id": str, "ecg_study_id": str}
+    )
     feats = pd.read_csv(PROCESSED / cfg["features_file"], dtype={"subject_id": str})
     # label_ntprobnp / af_ever are used ONLY to define evaluation subsets, never as features
     # (not ecg_time: it would match the "ecg_*" feature pattern)
     keep = ["subject_id", "group", "split", "label_ntprobnp", "af_ever", *cfg["tasks"]]
     df = labels[keep].merge(feats, on="subject_id")
+    # ECG foundation-model features (scripts/extract_ecg_embeddings.py), matched by ECG study
+    # ("study_id", not "ecg_study_id": that would match the "ecg_*" feature pattern)
+    for f in cfg.get("embedding_files") or []:
+        emb = pd.read_parquet(PROCESSED / f).drop(columns=["subject_id", "read_ok", "n_nan_leads"])
+        df["study_id"] = df.subject_id.map(labels.set_index("subject_id").ecg_study_id)
+        df = df.merge(emb, on="study_id", how="left").drop(columns="study_id")
     # Missing-value flags (only used by feature sets that ask for miss_*)
     for c in [c for c in feats.columns if c.startswith("clin_") and feats[c].isna().any()]:
         df[f"miss_{c.removeprefix('clin_')}"] = df[c].isna().astype(int)
@@ -277,7 +288,8 @@ def main() -> None:
     m = pd.DataFrame(metrics).round(3)
     m.to_csv(run_dir / "metrics.csv", index=False)
     pd.concat(preds).to_csv(run_dir / f"predictions_{split_eval}.csv", index=False)
-    pd.DataFrame(importance).to_csv(run_dir / "lightgbm_importance.csv", index=False)
+    if importance:  # only when LightGBM was trained
+        pd.DataFrame(importance).to_csv(run_dir / "lightgbm_importance.csv", index=False)
     comp = pd.DataFrame(comparisons).round(3)
     comp.to_csv(run_dir / "comparisons.csv", index=False)
 

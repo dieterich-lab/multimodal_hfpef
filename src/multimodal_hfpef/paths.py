@@ -8,6 +8,8 @@ RAW = DATA / "raw"  # original data, read-only, never modified
 PROCESSED = DATA / "processed"  # final, model-ready data
 OUTPUTS = ROOT / "outputs"  # one sub-folder per run (see run.py)
 CONFIGS = ROOT / "configs"
+# Pretrained model weights (Hugging Face cache, ~750 MB): outside the repo, never in git
+PRETRAINED = Path.home() / "pretrained_models"
 
 # --- Source datasets (read-only, read in place; never copy or extract into the repo) ---
 # Dataset 1: all Heidelberg cardiology patients, 2019-2026

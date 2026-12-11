@@ -1,0 +1,49 @@
+# Frozen ECG foundation-model embeddings for the MIMIC-IV index ECGs
+# (scripts/extract_ecg_embeddings.py; models and preprocessing: src/multimodal_hfpef/ecg_embed.py).
+
+run_name: ecg_embed_mimic
+seed: 42
+
+label_files: [mimic/labels_v1.csv]   # add labels_v2/v3.csv later (new output_file name)
+output_file: mimic/ecg_embed_v1.parquet # in data/processed/ (never overwritten)
+
+batch_size: 64
+num_workers: 4             # overridden by SLURM_CPUS_PER_TASK
+log_every_batches: 10
+
+models:
+  ecgfounder:              # MIT licence; trained on Harvard-Emory ECG Database (incl. Emory!)
+    repo_id: PKUDigitalHealth/ECGFounder
+    revision: d9b1793951b2342f5f7e84f1ac03cd37f8a08724   # fixed version of the weights
+    weights: 12_lead_ECGFounder.pth
+    architecture:          # as in the original finetune_model.py (12-lead model)
+      in_channels: 12
+      base_filters: 64
+      ratio: 1
+      filter_list: [64, 160, 160, 400, 400, 1024, 1024]
+      m_blocks_list: [2, 2, 2, 3, 3, 4, 4]
+      kernel_size: 16
+      stride: 2
+      groups_width: 16
+      n_classes: 150
+      use_bn: false
+      use_do: false
+    prep:                  # as in the original dataset.py / util.py
+      fs: 500
+      n_samples: 5000      # 10 s
+      notch_hz: 50
+      notch_q: 30
+      bandpass_hz: [0.67, 40]
+      bandpass_order: 4
+      baseline_window_s: 0.4
+  hubert:                  # CC BY-NC 4.0 (research use only); base size (93M parameters)
+    repo_id: Edoardo-Coppola/hubert-ecg-base
+    revision: 8ffa1ad3593366ca45f5351d75317d4ff8f14465
+    weights: model.safetensors
+    prep:                  # as in the original hubert_ecg/utils.py + dataset.py
+      bandpass_hz: [0.05, 47]
+      fir_order_s: 0.3     # FIR filter length = 0.3 x sampling rate
+      fs: 500
+      n_samples: 5000
+      window_s: 5          # model input = 5 s; both halves of the 10-s ECG are averaged
+      downsample: 5        # 500 Hz -> 100 Hz after concatenating the 12 leads

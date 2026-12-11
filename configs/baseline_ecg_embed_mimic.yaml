@@ -1,0 +1,37 @@
+# Step 1 of the neural-network part: frozen ECG foundation models + logistic regression.
+# Same labels (v1), splits, evaluation (val) and comparisons as configs/baseline_mimic.yaml;
+# the raw-ECG embeddings replace / extend the ECG machine measurements.
+# Embeddings: scripts/extract_ecg_embeddings.py with configs/ecg_embed_mimic.yaml.
+
+base: configs/baseline_mimic.yaml
+run_name: baseline_ecg_embed_mimic
+
+embedding_files: [mimic/ecg_embed_v1.parquet]   # in data/processed/, matched by ECG study
+
+# Logistic regression only (L2, C by 5-fold CV inside train): suited to 1000+ embedding
+# dimensions with ~2-3k patients. LightGBM can be added later if useful.
+models: [logreg]
+
+feature_sets:   # added to the baseline sets (age_sex, ecg_machine, clinical, ...)
+  ecgfounder_emb: ["ecgf_emb_*"]                       # 1024-d embedding
+  ecgfounder_dx: ["ecgf_dx_*"]                         # its 150 ECG-diagnosis probabilities
+  hubert_emb: ["hub_emb_*"]                            # 768-d embedding
+  age_sex_ecgfounder: [clin_age, clin_female, "ecgf_emb_*"]
+  age_sex_ecgfounder_dx: [clin_age, clin_female, "ecgf_dx_*"]
+  age_sex_hubert: [clin_age, clin_female, "hub_emb_*"]
+  clinical_ecgfounder: ["clin_*", "ecgf_emb_*"]
+  clinical_hubert: ["clin_*", "hub_emb_*"]
+
+comparisons:
+  - [ecg_machine, ecgfounder_emb]          # raw ECG (foundation model) vs machine measurements
+  - [ecg_machine, ecgfounder_dx]
+  - [ecg_machine, hubert_emb]
+  - [age_sex, age_sex_ecgfounder]          # ECG beyond age + sex
+  - [age_sex, age_sex_ecgfounder_dx]
+  - [age_sex, age_sex_hubert]
+  - [age_sex_ecg, age_sex_ecgfounder]      # foundation model vs machine measurements, + age/sex
+  - [age_sex_ecg, age_sex_hubert]
+  - [clinical, clinical_ecgfounder]        # ECG beyond clinical data
+  - [clinical_ecg, clinical_ecgfounder]
+  - [clinical, clinical_hubert]
+comparison_subsets: ["age 18-64", "age 65-119", "no AF on ECG"]

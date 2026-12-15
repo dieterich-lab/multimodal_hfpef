@@ -1,0 +1,48 @@
+# FINAL TEST-SET EVALUATION, labels v1 (scripts/train_baseline_mimic.py). Run ONCE.
+# All models, feature sets and comparisons below were chosen on val beforehand; nothing may be
+# changed or re-tuned after seeing these results (otherwise the test set is no longer unbiased).
+# Models are fitted on train only, exactly as in the val runs:
+#   configs/baseline_mimic.yaml, configs/finetune_fusion_mimic.yaml,
+#   configs/shortcut_ecg_finetune_mimic.yaml
+# Needs the fine-tuned ECG output for test first: configs/predict_ecgfounder_test_mimic.yaml.
+
+base: configs/finetune_fusion_mimic.yaml
+run_name: final_test_mimic
+evaluate_on: test
+
+prediction_file:                     # fine-tuned ECGFounder: train (cross-fitted) + test
+  - mimic/ecg_finetune_v1.csv
+  - mimic/ecg_finetune_v1_test.csv
+models: [logreg]
+risk_scores:
+  score_h2fpef: [task_a]
+care_setting: true                   # shortcut check on test as well (setting_* columns)
+
+feature_sets:   # added to the baseline and fine-tuning sets (age_sex, clinical, ecg_finetuned, ...)
+  care_setting: ["setting_*"]
+  age_sex_setting: [clin_age, clin_female, "setting_*"]
+  age_sex_setting_ecg_finetuned: [clin_age, clin_female, "setting_*", ecgft_logit]
+  clinical_setting: ["clin_*", "setting_*"]
+  clinical_setting_ecg_finetuned: ["clin_*", "setting_*", ecgft_logit]
+  clinical_no_missing_indicator:
+    include: ["clin_*"]
+    missing_indicator: false
+  clinical_ecg_finetuned_no_missing_indicator:
+    include: ["clin_*", ecgft_logit]
+    missing_indicator: false
+
+comparisons:
+  - [clinical, clinical_ecg_finetuned]               # PRIMARY: ECG (fine-tuned) beyond clinical
+  - [age_sex, clinical]                              # clinical data beyond age + sex
+  - [age_sex, age_sex_ecg]                           # machine ECG beyond age + sex
+  - [clinical, clinical_ecg]                         # machine ECG beyond clinical
+  - [ecg_machine, ecg_finetuned]                     # fine-tuned vs machine measurements
+  - [ecgfounder_emb, ecg_finetuned]                  # fine-tuned vs frozen
+  - [age_sex, age_sex_ecg_finetuned]                 # fine-tuned ECG beyond age + sex
+  - [clinical_ecg, clinical_ecg_finetuned]           # fusion vs clinical + machine ECG
+  - [clinical_ecgfounder, clinical_ecg_finetuned]    # fusion with fine-tuned vs frozen ECG
+  - [age_sex_setting, age_sex_setting_ecg_finetuned]                               # shortcut
+  - [clinical_setting, clinical_setting_ecg_finetuned]                             # shortcut
+  - [clinical_no_missing_indicator, clinical_ecg_finetuned_no_missing_indicator]   # shortcut
+comparison_subsets: ["age 18-64", "age 65-119", "no AF on ECG",
+                     "setting: hospital (icu/ed/inpatient)", "setting: outpatient"]

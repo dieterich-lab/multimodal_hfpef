@@ -19,7 +19,8 @@ Outputs in the run folder (small; predictions are patient-level and stay in outp
 ECG foundation models (configs/baseline_ecg_embed_mimic.yaml): `embedding_files` adds the frozen
 embeddings of the index ECG (ecgf_emb_*, ecgf_dx_*, hub_emb_*; scripts/extract_ecg_embeddings.py).
 Fine-tuned ECG model (configs/finetune_fusion_mimic.yaml): `prediction_file` adds its output per
-task as ecgft_logit (scripts/finetune_ecg.py; cross-fitted on train, so usable for late fusion).
+task as ecgft_logit (scripts/finetune_ecg.py; cross-fitted on train, so usable for late fusion;
+a list of files is joined, e.g. test outputs from scripts/predict_ecg_finetune.py).
 
 Shortcut check (configs/shortcut_mimic.yaml): does the model learn HOW a patient was treated
 instead of the disease? Extra columns available to feature sets:
@@ -180,7 +181,11 @@ def main() -> None:
     # on train; set per task below as column ecgft_logit
     ft = None
     if cfg.get("prediction_file"):
-        ft = pd.read_csv(PROCESSED / cfg["prediction_file"], dtype={"subject_id": str})
+        files = cfg["prediction_file"]  # one file or a list (e.g. train/val + test)
+        files = [files] if isinstance(files, str) else files
+        ft = pd.concat([pd.read_csv(PROCESSED / f, dtype={"subject_id": str}) for f in files])
+        if ft.duplicated(["subject_id", "task"]).any():
+            raise ValueError("prediction_file: a patient has more than one output per task")
         df["ecgft_logit"] = np.nan
     # Missing-value flags (only used by feature sets that ask for miss_*)
     for c in [c for c in feats.columns if c.startswith("clin_") and feats[c].isna().any()]:

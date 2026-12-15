@@ -1,0 +1,18 @@
+# Final test set, step 1: fine-tuned ECGFounder output for the test patients
+# (scripts/predict_ecg_finetune.py). No new training: the 5 fold models per task saved by the
+# fine-tuning run (configs/finetune_ecgfounder_mimic.yaml, job 12768) are averaged, as for val.
+# Step 2 (evaluation + late fusion on test): configs/final_test_mimic.yaml.
+
+run_name: predict_ecgfounder_test_mimic
+seed: 42
+
+finetune_config: configs/finetune_ecgfounder_mimic.yaml   # labels, tasks, folds, model settings
+models_dir: outputs/2026-12-14/163536_finetune_ecgfounder_mimic_job12768/models
+predict_splits: [test]
+output_file: mimic/ecg_finetune_v1_test.csv               # in data/processed/ (never overwritten)
+
+# Check that the saved models are loaded correctly: val is predicted again and compared with
+# the val predictions of the fine-tuning run (small differences possible on another GPU type)
+check_split: val
+check_file: mimic/ecg_finetune_v1.csv
+check_tolerance: 1.0e-3                                   # max |difference| in logits

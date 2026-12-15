@@ -16,3 +16,4 @@ output_file: mimic/ecg_finetune_v1_test.csv               # in data/processed/ (
 check_split: val
 check_file: mimic/ecg_finetune_v1.csv
 check_tolerance: 1.0e-3                                   # max |difference| in logits
+allow_tf32: false   # full float32 on Ampere/Hopper GPUs (TF32 gave differences of ~1e-3)

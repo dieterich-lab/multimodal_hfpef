@@ -54,6 +54,12 @@ def main() -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     if device == "cpu":
         print("WARNING: no GPU found, running on CPU (slow)", file=sys.stderr)
+    else:
+        print(f"GPU: {torch.cuda.get_device_name(0)}", flush=True)
+    # Newer GPUs (Ampere / Hopper) use reduced-precision TF32 by default; the models were trained
+    # and checked on an older GPU in full float32, so TF32 is switched off to reproduce them
+    torch.backends.cudnn.allow_tf32 = cfg["allow_tf32"]
+    torch.backends.cuda.matmul.allow_tf32 = cfg["allow_tf32"]
     pretrained = ecg_embed.load_ecgfounder(m, PRETRAINED, "cpu")
 
     preds, summary = [], []

@@ -14,6 +14,7 @@ save_models: true                                # 5 folds x 2 tasks, ~120 MB ea
 n_folds: 5                       # cross-fitting: each training patient predicted by an unseen model
 early_stopping_fraction: 0.15    # part of each fold's training data used to pick the best epoch
 num_workers: 4                   # ECG reading; overridden by SLURM_CPUS_PER_TASK
+allow_tf32: false                # full float32 on every GPU type (original run: Quadro, no TF32)
 
 train:
   batch_size: 64

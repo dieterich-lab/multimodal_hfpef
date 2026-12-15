@@ -1,0 +1,22 @@
+# Hyperparameter tuning of the ECGFounder fine-tuning (scripts/finetune_ecg.py), labels v1.
+# One SLURM array task per combination of the grid (4 x 3 = 12 trials; all other settings as in
+# configs/finetune_ecgfounder_mimic.yaml, incl. the same 5 folds, so trials are compared on the
+# same patients). Choice per task by the cross-fitted AUROC on train (summary.csv):
+# val and test are NOT predicted here. The current setting (5e-5, 0.3) is trial 7.
+# The v1 test set was already used (configs/final_test_mimic.yaml, untuned = primary result),
+# so test results of the tuned model are reported as secondary / post hoc.
+#
+# Run (GPU, at most 4 trials at the same time):
+#   sbatch --array=0-11%4 --partition=gpu --gres=gpu:1 --job-name=tune_ecgft scripts/job.sh \
+#       scripts/finetune_ecg.py configs/tune_ecgfounder_mimic.yaml
+
+base: configs/finetune_ecgfounder_mimic.yaml
+run_name: tune_ecgfounder_mimic
+
+predict_splits: []          # train only (cross-fitted); val / test untouched
+output_file: null           # nothing written to data/processed/
+save_models: false          # 12 trials x 1.2 GB would be too large
+
+grid:                       # section.setting: values (order = trial numbering)
+  train.lr_backbone: [1.0e-5, 3.0e-5, 5.0e-5, 1.0e-4]   # most important for fine-tuning
+  train.dropout: [0.1, 0.3, 0.5]                         # before the new output layer

@@ -18,6 +18,8 @@ Outputs in the run folder (small; predictions are patient-level and stay in outp
 
 ECG foundation models (configs/baseline_ecg_embed_mimic.yaml): `embedding_files` adds the frozen
 embeddings of the index ECG (ecgf_emb_*, ecgf_dx_*, hub_emb_*; scripts/extract_ecg_embeddings.py).
+Fine-tuned ECG model (configs/finetune_fusion_mimic.yaml): `prediction_file` adds its output per
+task as ecgft_logit (scripts/finetune_ecg.py; cross-fitted on train, so usable for late fusion).
 
 Shortcut check (configs/shortcut_mimic.yaml): does the model learn HOW a patient was treated
 instead of the disease? Extra columns available to feature sets:
@@ -174,6 +176,12 @@ def main() -> None:
         emb = pd.read_parquet(PROCESSED / f).drop(columns=["subject_id", "read_ok", "n_nan_leads"])
         df["study_id"] = df.subject_id.map(labels.set_index("subject_id").ecg_study_id)
         df = df.merge(emb, on="study_id", how="left").drop(columns="study_id")
+    # Fine-tuned ECG model (scripts/finetune_ecg.py): one output per task and patient, cross-fitted
+    # on train; set per task below as column ecgft_logit
+    ft = None
+    if cfg.get("prediction_file"):
+        ft = pd.read_csv(PROCESSED / cfg["prediction_file"], dtype={"subject_id": str})
+        df["ecgft_logit"] = np.nan
     # Missing-value flags (only used by feature sets that ask for miss_*)
     for c in [c for c in feats.columns if c.startswith("clin_") and feats[c].isna().any()]:
         df[f"miss_{c.removeprefix('clin_')}"] = df[c].isna().astype(int)
@@ -191,6 +199,12 @@ def main() -> None:
     metrics, preds, importance, comparisons = [], [], [], []
     for task in cfg["tasks"]:
         d = df[df[task].notna()]
+        if ft is not None:
+            ft_task = ft[ft.task == task].set_index("subject_id").ecgft_logit
+            d = d.assign(ecgft_logit=d.subject_id.map(ft_task))
+            n_miss = d[d.split.isin(["train", split_eval])].ecgft_logit.isna().sum()
+            if n_miss:
+                raise ValueError(f"{task}: {n_miss} patients without fine-tuned ECG output")
         train, ev = d[d.split == "train"], d[d.split == split_eval]
         y_tr, y_ev = train[task].astype(int), ev[task].astype(int)
         subsets = make_subsets(ev, y_ev, cfg)

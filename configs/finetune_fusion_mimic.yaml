@@ -1,0 +1,30 @@
+# Evaluation of the fine-tuned ECGFounder + late fusion with clinical data
+# (scripts/train_baseline_mimic.py). The fine-tuned model's output (ecgft_logit; cross-fitted on
+# train, averaged fold models on val; scripts/finetune_ecg.py) is used as ONE feature, alone or
+# together with age + sex / clinical data. Same labels (v1), splits and evaluation as before.
+
+base: configs/baseline_mimic.yaml
+run_name: finetune_fusion_mimic
+
+embedding_files: [mimic/ecg_embed_v1.parquet]       # frozen ECGFounder, for comparison
+prediction_file: mimic/ecg_finetune_v1.csv          # fine-tuned ECGFounder, per task
+models: [logreg]
+risk_scores: null
+
+feature_sets:   # added to the baseline sets (age_sex, ecg_machine, clinical, clinical_ecg, ...)
+  ecgfounder_emb: ["ecgf_emb_*"]                     # frozen
+  age_sex_ecgfounder: [clin_age, clin_female, "ecgf_emb_*"]
+  clinical_ecgfounder: ["clin_*", "ecgf_emb_*"]
+  ecg_finetuned: [ecgft_logit]                       # fine-tuned, ECG only
+  age_sex_ecg_finetuned: [clin_age, clin_female, ecgft_logit]
+  clinical_ecg_finetuned: ["clin_*", ecgft_logit]    # late fusion
+
+comparisons:
+  - [ecgfounder_emb, ecg_finetuned]                  # fine-tuned vs frozen
+  - [ecg_machine, ecg_finetuned]                     # vs machine measurements
+  - [age_sex, age_sex_ecg_finetuned]                 # ECG beyond age + sex
+  - [age_sex_ecgfounder, age_sex_ecg_finetuned]
+  - [clinical, clinical_ecg_finetuned]               # late fusion: ECG beyond clinical data
+  - [clinical_ecgfounder, clinical_ecg_finetuned]    # fusion with fine-tuned vs frozen ECG
+  - [clinical_ecg, clinical_ecg_finetuned]           # vs clinical + machine measurements
+comparison_subsets: ["age 18-64", "age 65-119", "no AF on ECG"]

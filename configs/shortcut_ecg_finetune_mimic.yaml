@@ -1,0 +1,34 @@
+# Shortcut check for the fine-tuned ECGFounder (scripts/train_baseline_mimic.py).
+# Is the gain of the fine-tuned ECG (incl. the new Task A gain beyond clinical data) explained by
+# WHERE the ECG was recorded (ICU / ED / ward / outpatient) or by which tests were done?
+#   1. Fine-tuned ECG beyond age + sex + care setting, and within care settings
+#   2. Late fusion beyond clinical + care setting
+#   3. Late fusion without "was missing" information
+# Labels v1, splits, evaluation on val and care_setting columns as in configs/shortcut_mimic.yaml;
+# fine-tuned ECG output (ecgft_logit) as in configs/finetune_fusion_mimic.yaml.
+
+base: configs/shortcut_mimic.yaml
+run_name: shortcut_ecg_finetune_mimic
+
+prediction_file: mimic/ecg_finetune_v1.csv      # fine-tuned ECGFounder, per task (cross-fitted)
+models: [logreg]
+
+feature_sets:   # added to the baseline and shortcut sets
+  ecg_finetuned: [ecgft_logit]
+  age_sex_ecg_finetuned: [clin_age, clin_female, ecgft_logit]
+  age_sex_setting_ecg_finetuned: [clin_age, clin_female, "setting_*", ecgft_logit]
+  clinical_ecg_finetuned: ["clin_*", ecgft_logit]
+  clinical_setting: ["clin_*", "setting_*"]
+  clinical_setting_ecg_finetuned: ["clin_*", "setting_*", ecgft_logit]
+  clinical_ecg_finetuned_no_missing_indicator:
+    include: ["clin_*", ecgft_logit]
+    missing_indicator: false
+
+comparisons:
+  - [care_setting, ecg_finetuned]                               # ECG vs care setting alone
+  - [age_sex_setting, age_sex_setting_ecg_finetuned]            # 1. beyond age + sex + setting
+  - [age_sex, age_sex_ecg_finetuned]                            #    within settings (subsets)
+  - [clinical_setting, clinical_setting_ecg_finetuned]          # 2. beyond clinical + setting
+  - [clinical, clinical_ecg_finetuned]                          #    within settings (subsets)
+  - [clinical_no_missing_indicator, clinical_ecg_finetuned_no_missing_indicator]   # 3.
+# comparison_subsets (outpatient / hospital) from shortcut_mimic.yaml

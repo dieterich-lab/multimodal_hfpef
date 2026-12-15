@@ -1,0 +1,31 @@
+# Step 2 of the neural-network part: fine-tune ECGFounder per task (ECG only), cross-fitted.
+# scripts/finetune_ecg.py; evaluation + late fusion: configs/finetune_fusion_mimic.yaml.
+
+run_name: finetune_ecgfounder_mimic
+seed: 42
+
+pretrained_from: configs/ecg_embed_mimic.yaml   # ECGFounder weights, architecture, preprocessing
+labels_file: mimic/labels_v1.csv                 # in data/processed/
+tasks: [task_a, task_b]
+predict_splits: [val]                            # test only once, at the very end
+output_file: mimic/ecg_finetune_v1.csv           # in data/processed/ (never overwritten)
+save_models: true                                # 5 folds x 2 tasks, ~120 MB each, run folder
+
+n_folds: 5                       # cross-fitting: each training patient predicted by an unseen model
+early_stopping_fraction: 0.15    # part of each fold's training data used to pick the best epoch
+num_workers: 4                   # ECG reading; overridden by SLURM_CPUS_PER_TASK
+
+train:
+  batch_size: 64
+  max_epochs: 30
+  patience: 5                    # stop after 5 epochs without better AUROC on the stop set
+  head_only_epochs: 1            # first epoch: only the new output layer learns
+  lr_backbone: 5.0e-5            # pretrained weights: small steps
+  lr_head: 1.0e-3                # new output layer: larger steps
+  weight_decay: 0.01
+  dropout: 0.3                   # before the new output layer
+
+augment:                         # applied to training batches only
+  amplitude_scale: 0.1           # each lead x U(0.9, 1.1)
+  noise_std: 0.05                # Gaussian noise (signals are z-scored)
+  max_shift_s: 0.5               # random shift up to +-0.5 s, zero-filled

@@ -1,0 +1,9 @@
+# Sensitivity analysis: late fusion etc. with the TUNED fine-tuned ECGFounder, evaluated on val
+# (scripts/train_baseline_mimic.py). Same models, feature sets and comparisons as the primary
+# test evaluation (configs/final_test_mimic.yaml); only ecgft_logit comes from the tuned model
+# (configs/finetune_ecgfounder_tuned_mimic.yaml). Test: configs/tuned_test_mimic.yaml.
+
+base: configs/final_test_mimic.yaml
+run_name: tuned_val_mimic
+evaluate_on: val
+prediction_file: mimic/ecg_finetune_v1_tuned.csv   # train (cross-fitted) + val + test

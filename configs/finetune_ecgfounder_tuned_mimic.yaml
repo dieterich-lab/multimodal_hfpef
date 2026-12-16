@@ -1,0 +1,19 @@
+# Fine-tuned ECGFounder with the TUNED settings (sensitivity analysis; scripts/finetune_ecg.py).
+# Settings per task = best cross-fitted train AUROC in the grid (configs/tune_ecgfounder_mimic.yaml,
+# array job 12848; val and test not used for the choice):
+#   task A: trial 2 (lr_backbone 1e-5, dropout 0.5) 0.866  vs current setting (trial 7) 0.864
+#   task B: trial 5 (lr_backbone 3e-5, dropout 0.5) 0.812  vs current setting (trial 7) 0.810
+# Reporting rule (fixed before any tuned test result): the untuned model
+# (configs/finetune_ecgfounder_mimic.yaml) stays PRIMARY; this tuned model is reported on val
+# and test as a sensitivity analysis, whatever its result.
+
+base: configs/finetune_ecgfounder_mimic.yaml
+run_name: finetune_ecgfounder_tuned_mimic
+
+predict_splits: [val, test]
+output_file: mimic/ecg_finetune_v1_tuned.csv    # in data/processed/ (never overwritten)
+save_models: true                                # 10 models, ~1.2 GB in the run folder
+
+train_by_task:
+  task_a: {lr_backbone: 1.0e-5, dropout: 0.5}
+  task_b: {lr_backbone: 3.0e-5, dropout: 0.5}

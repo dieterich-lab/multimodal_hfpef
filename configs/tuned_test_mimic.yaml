@@ -1,0 +1,7 @@
+# Sensitivity analysis on TEST with the tuned fine-tuned ECGFounder (see configs/tuned_val_mimic.yaml).
+# Reported next to the primary, untuned test results (configs/final_test_mimic.yaml), whatever
+# the result: the choice between tuned and untuned is never made on test.
+
+base: configs/tuned_val_mimic.yaml
+run_name: tuned_test_mimic
+evaluate_on: test
